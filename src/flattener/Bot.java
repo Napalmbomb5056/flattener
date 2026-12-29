@@ -91,7 +91,7 @@ public final class Bot {
         say("1. Mark the area: /flatten size 47 25 (centred on you), or /flatten pos1 and pos2, or /flatten schematic");
         say("2. Stand at the height you want to walk on and type /flatten floor");
         say("3. Optional: right-click a chest with the " + Options.itemName() + " (or /flatten chest) to store blocks there. Otherwise I make one");
-        say("4. /flatten start   (also: /flatten stop, /flatten status, /flatten settings)");
+        say("4. /flatten start   (also: /flatten stop, /flatten pause, /flatten resume, /flatten status, /flatten settings)");
     }
 
     void corner(int n) {
@@ -332,7 +332,8 @@ public final class Bot {
         running = true;
         outline(min, max);
         highlight.update(level, min, max);
-        say("Starting: " + total + " blocks to dig, " + eta() + ". Type /flatten stop to take over.");
+        say((paused ? "Carrying on: " : "Starting: ") + total + " blocks to dig, " + eta() + ". Type /flatten stop to take over" + (paused ? "." : ", or /flatten pause for a break."));
+        paused = false;
         if (chests.isEmpty()) say("No chest picked, so I'll make one for the blocks I collect.");
     }
 
@@ -395,7 +396,84 @@ public final class Bot {
         restoreSettings();
     }
 
+    // ---- pausing: the player gets everything back, and we remember where we were
+    private boolean paused, pausedTrip;
+    private BlockPos pausedCorner1, pausedCorner2;
+    private int pausedFloor, pausedTotal, pausedElapsed;
+    private Level pausedLevel;
+
+    private boolean wentAway;
+    public boolean isPaused() { return paused; }
+
+    /** Once the player has walked off, coming back near the area is enough to carry on. */
+    private void watchForReturn() {
+        LocalPlayer p = mc.player;
+        if (p == null || mc.level == null) return;
+        if (++pausedTicks % 20 == 1) p.sendOverlayMessage(Component.literal(pausedMessage()));
+        if (p.isDeadOrDying() || mc.level != pausedLevel || mc.gui.screen() != null) return;
+        double away = awayFromArea(p);
+        if (away > 16) wentAway = true;
+        else if (wentAway && away <= 8) { wentAway = false; unpause(); }
+    }
+
+    private int pausedTicks;
+
+    /** Stays above the hotbar for as long as we're paused. */
+    public String pausedMessage() {
+        String where = pausedTrip ? "the place where you died" : "the area";
+        if (mc.level != pausedLevel) return "Flattener paused - go back to the dimension you were digging in";
+        if (!wentAway) return "Flattener paused - press " + FlattenerMod.PAUSE_KEY.getTranslatedKeyMessage().getString() + " to carry on";
+        return "Flattener paused - come back to " + where + " to carry on (" + (int) Math.ceil(awayFromArea(mc.player)) + " blocks away)";
+    }
+
+    /** Blocks between the player and the edge of the area, or the place to walk back to. */
+    private double awayFromArea(LocalPlayer p) {
+        BlockPos a = pausedTrip ? diedAt : BlockPos.min(pausedCorner1, pausedCorner2), b = pausedTrip ? diedAt : BlockPos.max(pausedCorner1, pausedCorner2);
+        double dx = Math.max(0, Math.max(a.getX() - p.getX(), p.getX() - b.getX() - 1)), dz = Math.max(0, Math.max(a.getZ() - p.getZ(), p.getZ() - b.getZ() - 1));
+        return Math.max(dx, dz);
+    }
+
+    void togglePause() { if (paused) unpause(); else pause(); }
+
+    void pause() {
+        if (paused) { say("Already paused. Type /flatten resume to carry on."); return; }
+        if (!running && !resume) { say("I'm not doing anything right now."); return; }
+        pausedTrip = resume;
+        pausedLevel = level;
+        pausedCorner1 = corner1;
+        pausedCorner2 = corner2;
+        pausedFloor = floorY;
+        pausedTotal = total;
+        pausedElapsed = ticks - startTick;
+        stop("Paused. To carry on, press " + FlattenerMod.PAUSE_KEY.getTranslatedKeyMessage().getString() + " or type /flatten resume. If you walk off, I'll carry on when you come back.");
+        paused = true;
+        wentAway = false;
+        pausedTicks = 0;
+    }
+
+    void unpause() {
+        if (!paused) { say("I'm not paused."); return; }
+        if (mc.level != pausedLevel) { say("Go back to where I was digging first, then resume."); return; }
+        if (pausedTrip) { // was walking back after dying
+            paused = false;
+            resume = true;
+            resumeTicks = tries = arrived = 0;
+            say("Carrying on: walking back to the items.");
+            return;
+        }
+        corner1 = pausedCorner1;
+        corner2 = pausedCorner2;
+        floorY = pausedFloor;
+        int n = deaths;
+        start(); // stays paused if that isn't possible yet, and says why
+        if (!running) return;
+        deaths = n;
+        total = Math.max(pausedTotal, left);
+        startTick = ticks - pausedElapsed;
+    }
+
     void stop(String why) {
+        paused = false;
         if (resume) endTrip();
         clearPreview();
         if (running) {
@@ -412,6 +490,7 @@ public final class Bot {
     }
 
     void status() {
+        if (paused) { say("Paused. Type /flatten resume to carry on."); return; }
         if (!running) { say("Not running."); describe(); return; }
         left = count();
         say(percent() + "% done, " + left + " blocks left, " + eta() + ". Now: " + doing + ".");
@@ -438,6 +517,7 @@ public final class Bot {
         if (mc.player != null && mc.level == level) highlight.draw(mc.player.getEyePosition());
         if (mc.player != null && mc.level != null) drawGather();
         if (preview && mc.level != level) clearPreview();
+        if (paused) watchForReturn();
         if (resume) { comeBack(); return; }
         if (!running) return;
         LocalPlayer p = mc.player;
@@ -1103,12 +1183,19 @@ public final class Bot {
 
     /** Walks to a chest and opens it. */
     private void visit(BlockPos chest) {
+        int[] attempt = {0, 0}; // how many, and when the last one began
         then(t -> {
-            if (t == 1) baritone().getCustomGoalProcess().setGoalAndPath(new GoalNear(chest, 2));
-            if (t < 5 || baritone().getCustomGoalProcess().isActive()) {
-                if (t < 20 * 90) return false;
-            }
+            var walk = baritone().getCustomGoalProcess();
+            if (t == 1) walk.setGoalAndPath(new GoalNear(chest, 2));
+            if (t < 20 * 90 && (t - attempt[1] < 5 || walk.isActive())) return false;
             if (mc.player.blockPosition().distSqr(chest) <= 16) return true;
+            if (t < 20 * 90 && attempt[0] < 3) { // one failed path doesn't mean there is no way
+                if (t - attempt[1] < 40) return false;
+                attempt[0]++;
+                attempt[1] = t;
+                walk.setGoalAndPath(new GoalNear(chest, 2));
+                return false;
+            }
             say("I can't get to one of the chests, skipping it.");
             badChests.add(chest);
             abandon();

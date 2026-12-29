@@ -8,16 +8,25 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import com.mojang.blaze3d.platform.InputConstants;
 
 /** Registers the /flatten chat commands and runs the bot once per game tick. */
 public final class FlattenerMod implements ClientModInitializer {
     public static final Bot BOT = new Bot();
+    /** The Pause key unless the player picks another one under Controls. */
+    static final KeyMapping PAUSE_KEY = new KeyMapping("Pause or resume Flattener", InputConstants.KEY_PAUSE, KeyMapping.Category.MISC);
 
     @Override
     public void onInitializeClient() {
-        ClientTickEvents.END_CLIENT_TICK.register(mc -> BOT.tick());
+        KeyMappingHelper.registerKeyMapping(PAUSE_KEY);
+        ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            while (PAUSE_KEY.consumeClick()) if (mc.player != null) BOT.togglePause();
+            BOT.tick();
+        });
         // Two right-clicks with the selection item (a wooden hoe unless changed) mark the corners and start the dig. FAIL also stops the hoe from tilling.
         UseBlockCallback.EVENT.register((player, level, hand, hit) ->
             level.isClientSide() && hand == InteractionHand.MAIN_HAND && player.getItemInHand(hand).is(Options.item)
@@ -46,6 +55,8 @@ public final class FlattenerMod implements ClientModInitializer {
             .then(literal("settings").executes(c -> run(BOT::openSettings)))
             .then(literal("start").executes(c -> run(BOT::start)))
             .then(literal("stop").executes(c -> run(() -> BOT.stop("Stopped."))))
+            .then(literal("pause").executes(c -> run(BOT::pause)))
+            .then(literal("resume").executes(c -> run(BOT::unpause)))
             .then(literal("status").executes(c -> run(BOT::status)))));
     }
 

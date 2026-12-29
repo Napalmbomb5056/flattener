@@ -20,7 +20,7 @@ For **Minecraft Java 26.4.1** with **Fabric**. Client-side: you install it, the 
 
 1. Install [Fabric](https://fabricmc.net/) for Minecraft 26.4.1, and put [Fabric API](https://modrinth.com/mod/fabric-api) in your `mods` folder.
 2. Download both files from this repository's Releases page and put them in your `mods` folder:
-   - `flattener-1.8.1.jar`
+   - `flattener-1.8.2.jar`
    - `baritone-fabric-26.4.1.jar` (a modified Baritone, see below)
 3. Remove any other version of Baritone or Flattener.
 4. Optional: install [Mod Menu](https://modrinth.com/mod/modmenu) to get a settings button in your mod list.
@@ -30,7 +30,9 @@ For **Minecraft Java 26.4.1** with **Fabric**. Client-side: you install it, the 
 1. Hold a **wooden hoe** and right-click one corner, then the opposite corner. The lower of the two blocks sets the ground height.
 2. Check the red preview and the time estimate in chat.
 3. Optional: right-click a chest with the hoe to store blocks there.
-4. Right-click the area again to start. Type `/flatten stop` to take over.
+4. Right-click the area again to start. Press the **Pause** key (or type `/flatten pause`) for a break, and again (or `/flatten resume`) to carry on. If you walk off while it's paused, it also carries on by itself when you come back near the area. A message above your hotbar shows how far away you are. `/flatten stop` ends the job.
+
+You can change the pause key in Minecraft under Options > Controls > Key Binds. A paused job is forgotten when you close the game.
 
 You need to be in survival mode with at least 8 free inventory slots. The largest area is 128 x 128 blocks.
 
@@ -54,6 +56,7 @@ These work while the bot is stopped. You can use another item instead of the woo
 | --- | --- |
 | `/flatten` | Shows help |
 | `/flatten start`, `stop`, `status` | Start, stop, or see progress |
+| `/flatten pause`, `resume` | Take a break and carry on later in the same place |
 | `/flatten pos1`, `pos2` | Set the corners without the hoe |
 | `/flatten size <east-west> <north-south>` | Mark an area centred on you |
 | `/flatten floor [y]` | Set the height you'll walk on |
