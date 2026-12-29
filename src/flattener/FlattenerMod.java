@@ -10,7 +10,6 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.item.Items;
 
 /** Registers the /flatten chat commands and runs the bot once per game tick. */
 public final class FlattenerMod implements ClientModInitializer {
@@ -19,9 +18,9 @@ public final class FlattenerMod implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ClientTickEvents.END_CLIENT_TICK.register(mc -> BOT.tick());
-        // Two right-clicks with a wooden hoe mark the corners and start the dig. FAIL also stops the hoe from tilling.
+        // Two right-clicks with the selection item (a wooden hoe unless changed) mark the corners and start the dig. FAIL also stops the hoe from tilling.
         UseBlockCallback.EVENT.register((player, level, hand, hit) ->
-            level.isClientSide() && hand == InteractionHand.MAIN_HAND && player.getItemInHand(hand).is(Items.WOODEN_HOE)
+            level.isClientSide() && hand == InteractionHand.MAIN_HAND && player.getItemInHand(hand).is(Options.item)
                 && BOT.hoeClick(hit.getBlockPos()) ? InteractionResult.FAIL : InteractionResult.PASS);
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) -> dispatcher.register(literal("flatten")
             .executes(c -> run(BOT::help))
@@ -42,6 +41,7 @@ public final class FlattenerMod implements ClientModInitializer {
                 .then(literal("only").executes(c -> run(() -> BOT.onlyPicked(true))))
                 .then(literal("any").executes(c -> run(() -> BOT.onlyPicked(false))))
                 .then(literal("block").executes(c -> run(BOT::blockChest))))
+            .then(literal("settings").executes(c -> run(BOT::openSettings)))
             .then(literal("start").executes(c -> run(BOT::start)))
             .then(literal("stop").executes(c -> run(() -> BOT.stop("Stopped."))))
             .then(literal("status").executes(c -> run(BOT::status)))));

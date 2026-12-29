@@ -139,9 +139,9 @@ final class Guard implements IBaritoneProcess {
         if (prey != null && !prey.isAlive()) { caught = true; hunting = false; prey = null; }
         if (!hunting) prey = null;
         else if (threats.isEmpty() && (prey == null || now % 40 == 0)) prey = findPrey(me);
-        LivingEntity near = threats.isEmpty() ? prey : threats.getFirst();
+        LivingEntity near = threats.isEmpty() ? prey : Options.fight ? threats.getFirst() : null;
         // A creeper we can hit goes first: every hit knocks it out of blasting range.
-        for (LivingEntity e : threats) if (e instanceof Creeper && inReach(me, e)) { near = e; break; }
+        if (Options.fight) for (LivingEntity e : threats) if (e instanceof Creeper && inReach(me, e)) { near = e; break; }
         List<BlockPos> flee = new ArrayList<>();
         for (LivingEntity e : threats) {
             if (e instanceof Creeper c && (c.getSwellDir() > 0 || c.isIgnited()) && me.distanceTo(c) < 8) flee.add(c.blockPosition());
@@ -169,14 +169,17 @@ final class Guard implements IBaritoneProcess {
         }
         boolean mustRun = !flee.isEmpty();
         // Nearly dead: gain some distance once, then stand and fight, because walkers keep up with us anyway.
-        boolean nearlyDead = me.getHealth() <= 4 && (state == State.RUNNING || now > runAgain);
+        // With fighting switched off, do that as soon as something gets close.
+        boolean close = false;
+        for (LivingEntity e : threats) close |= me.distanceTo(e) < (state == State.RUNNING ? 10 : 5);
+        boolean nearlyDead = (Options.fight ? me.getHealth() <= 4 : close) && (state == State.RUNNING || now > runAgain);
         if (!mustRun && nearlyDead) for (LivingEntity e : threats) if (me.distanceTo(e) < 13) flee.add(e.blockPosition());
 
         if (!flee.isEmpty()) {
             if (state != State.RUNNING) runSince = now;
             if (mustRun || now - runSince < 160) {
                 lower();
-                if (!mustRun) runAgain = now + 600;
+                if (!mustRun) runAgain = now + (Options.fight ? 600 : 40);
                 if (state != State.RUNNING || now % (mustRun ? 20 : 40) == 0) goal = new GoalRunAway(mustRun ? 12 : 24, flee.toArray(BlockPos[]::new));
                 enter(State.RUNNING, bot);
                 // Turning round to hit something else would cost the sprint, so only a creeper right behind us gets a swing.

@@ -50,6 +50,9 @@ final class ChestRules {
         return false;
     }
 
+    boolean anyBlocked(Level level) { return blocked.stream().anyMatch(s -> s.startsWith(place(level))); }
+    void clearBlocked(Level level) { if (blocked.removeIf(s -> s.startsWith(place(level)))) save(); }
+
     boolean set(Level level, BlockPos p, boolean block) {
         for (BlockPos q : halves(level, p)) if (block) blocked.add(key(level, q)); else blocked.remove(key(level, q));
         return save();

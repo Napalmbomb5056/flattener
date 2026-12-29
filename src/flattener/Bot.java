@@ -87,11 +87,11 @@ public final class Bot {
     // ---------------------------------------------------------------- commands
 
     void help() {
-        say("Quick way: right-click two opposite corners with a wooden hoe. The lower one is the ground height. Click once more to start.");
+        say("Quick way: right-click two opposite corners with the " + Options.itemName() + ". The lower one is the ground height. Click once more to start.");
         say("1. Mark the area: /flatten size 47 25 (centred on you), or /flatten pos1 and pos2, or /flatten schematic");
         say("2. Stand at the height you want to walk on and type /flatten floor");
-        say("3. Optional: right-click a chest with the wooden hoe (or /flatten chest) to store blocks there. Otherwise I make one");
-        say("4. /flatten start   (also: /flatten stop, /flatten status)");
+        say("3. Optional: right-click a chest with the " + Options.itemName() + " (or /flatten chest) to store blocks there. Otherwise I make one");
+        say("4. /flatten start   (also: /flatten stop, /flatten status, /flatten settings)");
     }
 
     void corner(int n) {
@@ -137,7 +137,7 @@ public final class Bot {
         pick(hit.getBlockPos().immutable(), false);
     }
 
-    private final ChestRules rules = new ChestRules();
+    final ChestRules rules = new ChestRules();
     private Level chestLevel;
 
     public List<BlockPos> pickedChests() { return List.copyOf(chests); }
@@ -162,6 +162,11 @@ public final class Bot {
             + (saved ? "" : " (Couldn't save that, so it only lasts until you close the game.)"));
     }
 
+    private boolean openSettings;
+
+    /** Next tick, because the chat closes itself right after a command. */
+    void openSettings() { openSettings = true; }
+
     void blockChest() {
         if (!(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK
             || !isStorage(mc.level.getBlockState(hit.getBlockPos()))) {
@@ -173,7 +178,7 @@ public final class Bot {
 
     void onlyPicked(boolean on) {
         boolean saved = rules.setOnly(on);
-        say((on ? "I'll only use chests you picked (and ones I make myself)." + (chests.isEmpty() ? " You haven't picked any yet: right-click one with the wooden hoe." : "")
+        say((on ? "I'll only use chests you picked (and ones I make myself)." + (chests.isEmpty() ? " You haven't picked any yet: right-click one with the " + Options.itemName() + "." : "")
             : "I'll use your picked chests first, and other chests nearby if I really need food or tools. Never blacklisted ones.")
             + (saved ? "" : " (Couldn't save that, so it only lasts until you close the game.)"));
     }
@@ -253,9 +258,9 @@ public final class Bot {
         startTick = ticks;
         highlight.update(level, min, max);
         outline(min, max);
-        say("Red = will be removed: " + total + " blocks in " + (max.getX() - min.getX() + 1) + " x " + (max.getZ() - min.getZ() + 1)
+        say((Options.preview ? Options.color.label() + " = will be removed: " : "Will be removed: ") + total + " blocks in " + (max.getX() - min.getX() + 1) + " x " + (max.getZ() - min.getZ() + 1)
             + ". Estimated time: " + eta() + ".");
-        say("Right-click the area again with the wooden hoe (or type /flatten start) to dig. Sneak + right-click cancels.");
+        say("Right-click the area again with the " + Options.itemName() + " (or type /flatten start) to dig. Sneak + right-click cancels.");
     }
 
     private void clearPreview() {
@@ -416,6 +421,7 @@ public final class Bot {
     // ---------------------------------------------------------------- main loop
 
     void tick() {
+        if (openSettings) { openSettings = false; mc.gui.setScreen(new SettingsScreen(null)); }
         if (!mc.options.keyUse.isDown()) hoeReady = true;
         if (mc.level != chestLevel) { // joined a world or changed dimension: bring back the chests picked there
             chestLevel = mc.level;
@@ -438,8 +444,8 @@ public final class Bot {
         }
         if (p.isDeadOrDying()) {
             BlockPos at = p.blockPosition();
-            boolean again = ++deaths <= 3;
-            stop(again ? "I died. Going back for the items, then I'll carry on. /flatten stop cancels." : "I died " + deaths + " times, so I stopped. The items are at " + at.toShortString() + ".");
+            boolean again = ++deaths <= Options.comebacks;
+            stop(again ? "I died. Going back for the items, then I'll carry on. /flatten stop cancels." : "I died" + (deaths > 1 ? " " + deaths + " times" : "") + ", so I stopped. The items are at " + at.toShortString() + ".");
             if (again) { resume = true; diedAt = at; resumeTicks = tries = arrived = 0; }
             return;
         }
@@ -464,7 +470,7 @@ public final class Bot {
         lackTicks = picks() == 0 || shovels() == 0 ? lackTicks + 1 : 0;
         boolean sure = lackTicks == 0 || lackTicks > 20;
         if (sure && (supply() || craftIron())) return;
-        guard.hunting = !own(this::good) && p.getFoodData().getFoodLevel() <= 14;
+        guard.hunting = Options.hunt && !own(this::good) && p.getFoodData().getFoodLevel() <= 14;
         if (sure && needTools()) { getTools(); return; }
         if (lastSweep - left >= 150 || (left == 0 && lastSweep > 0)) { skipped.clear(); sweep(); return; }
         dig();
@@ -496,9 +502,9 @@ public final class Bot {
         if (canHeal && ticks - restSince < 20 * 90) return true;
         // Nothing to eat: look in chests, then hunt, then carry on carefully.
         if (steps.isEmpty() && supply()) { guard.skipRest(); return false; }
-        guard.hunting = true;
+        guard.hunting = Options.hunt;
         if (p.getHealth() <= 4) { stop("Almost dead and I can't find any food, so I stopped. Bring some, then /flatten start."); return true; }
-        if (!warnedFood) { warnedFood = true; say("No food left. I'll hunt animals if I see any and keep going."); }
+        if (!warnedFood) { warnedFood = true; say(Options.hunt ? "No food left. I'll hunt animals if I see any and keep going." : "No food left. I'll keep going, but I can't heal."); }
         guard.skipRest();
         return true;
     }
@@ -621,7 +627,7 @@ public final class Bot {
         if (spilled(p)) return true;
         if (p.getY() < min.getY() - 4 || p.getY() > max.getY() + 6) return false;
         boolean near = p.getX() >= min.getX() - 4 && p.getX() <= max.getX() + 4 && p.getZ() >= min.getZ() - 4 && p.getZ() <= max.getZ() + 4;
-        return near || (p.getX() >> 4 >= min.getX() >> 4 && p.getX() >> 4 <= max.getX() >> 4 && p.getZ() >> 4 >= min.getZ() >> 4 && p.getZ() >> 4 <= max.getZ() >> 4);
+        return near || Options.wholeChunk && (p.getX() >> 4 >= min.getX() >> 4 && p.getX() >> 4 <= max.getX() >> 4 && p.getZ() >> 4 >= min.getZ() >> 4 && p.getZ() >> 4 <= max.getZ() >> 4);
     }
 
     private boolean spilled(BlockPos p) {
@@ -1189,7 +1195,7 @@ public final class Bot {
         if (chestTries++ >= 6 || spot == null || (needWood && tree == null)) {
             warnedFull = true;
             say((spot == null ? "I see no good place for another chest." : needWood ? "I need wood for a chest and can't get any nearby." : "I couldn't make a chest here.")
-                + (finishing ? " The last blocks are in your inventory." : " I'll keep digging, but extra blocks stay on the ground. Pick another chest with the wooden hoe after /flatten stop."));
+                + (finishing ? " The last blocks are in your inventory." : " I'll keep digging, but extra blocks stay on the ground. Pick another chest with the " + Options.itemName() + " after /flatten stop."));
             return false;
         }
         baritone().getPathingBehavior().cancelEverything();

@@ -11,18 +11,19 @@ For **Minecraft Java 26.4.1** with **Fabric**. Client-side: you install it, the 
 - **Marks the area with a wooden hoe**, shows every block it will remove in red, and estimates how long it will take
 - **Makes its own tools** from wood and stone it finds, and uses a shovel for dirt and a pickaxe for stone
 - **Stores blocks in chests** you pick, or makes its own, and adds another when one is full
-- **Defends itself** against monsters with critical hits and a shield. It never attacks players
+- **Defends itself** against monsters with critical hits and a shield. It never attacks players. You can turn fighting off
 - **Looks after itself:** eats, puts on armor, and takes food and gear from chests when it needs them
-- **Comes back after dying**, picks up its items and carries on (up to 3 times per start)
+- **Comes back after dying**, picks up its items and carries on (up to 3 times per start, unless you change it)
 - **Leaves alone** chests, furnaces, signs, beds and bedrock inside the area
 
 ## Install
 
 1. Install [Fabric](https://fabricmc.net/) for Minecraft 26.4.1, and put [Fabric API](https://modrinth.com/mod/fabric-api) in your `mods` folder.
 2. Download both files from this repository's Releases page and put them in your `mods` folder:
-   - `flattener-1.7.1.jar`
+   - `flattener-1.8.0.jar`
    - `baritone-fabric-26.4.1.jar` (a modified Baritone, see below)
 3. Remove any other version of Baritone or Flattener.
+4. Optional: install [Mod Menu](https://modrinth.com/mod/modmenu) to get a settings button in your mod list.
 
 ## Quick start
 
@@ -37,7 +38,7 @@ Bring food and armor, and sleep in a bed nearby first. If you have a shield, kee
 
 ## Wooden hoe controls
 
-These work while the bot is stopped.
+These work while the bot is stopped. You can use another item instead of the wooden hoe, see Settings.
 
 | Action | What happens |
 | --- | --- |
@@ -56,6 +57,7 @@ These work while the bot is stopped.
 | `/flatten pos1`, `pos2` | Set the corners without the hoe |
 | `/flatten size <east-west> <north-south>` | Mark an area centred on you |
 | `/flatten floor [y]` | Set the height you'll walk on |
+| `/flatten settings` | Open the settings screen |
 | `/flatten schematic` | Use the area of your Litematica placement |
 | `/flatten chest` | Pick the chest you're looking at |
 | `/flatten chest block` | Blacklist the chest you're looking at, or undo it |
@@ -64,13 +66,30 @@ These work while the bot is stopped.
 
 Picked chests and the blacklist are saved in `config/flattener-chests.txt`.
 
+## Settings
+
+Open them from Mod Menu, or type `/flatten settings`.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| Selection item | The item you mark areas and chests with. Hold another item, open the screen and click the button | Wooden hoe |
+| Chests | Use only chests you picked, or any nearby when food or tools run out | Any nearby |
+| Clear chest blacklist | Empties the blacklist for the world and dimension you're in | |
+| Fight monsters | When off, it only runs away and blocks, so monsters will often kill it at night | On |
+| Hunt for food | Kills farm animals nearby when there's nothing left to eat | On |
+| Return after dying | How many times it goes back for its items and carries on | 3 times |
+| Pick up items | In the whole chunk, or only in and right next to your area | Whole chunk |
+| Show preview, Preview color | The colored blocks that show what will be removed | On, red |
+
+They're saved in `config/flattener.properties`.
+
 ## Known limits
 
 - It can still die, especially to big groups of monsters.
 - Creeper craters outside the marked area aren't filled in.
-- It picks up any item lying in the chunks your area touches, even if someone else dropped it.
-- By default, it may take food or tools from chests nearby that aren't yours. Use `/flatten chest only` on shared servers.
-- If it runs out of food, it may hunt farm animals. It skips babies and animals with a name tag.
+- It picks up any item lying in the chunks your area touches, even if someone else dropped it. Set "Pick up items" to "area only" to limit that.
+- By default, it may take food or tools from chests nearby that aren't yours. Set "Chests" to "picked only" on shared servers.
+- If it runs out of food, it may hunt farm animals, unless you turn that off. It skips babies and animals with a name tag.
 - It has mostly been tested in single player.
 
 ## Made with AI
@@ -93,6 +112,6 @@ git apply path/to/baritone-26.4.1-changes.patch
 
 The modified Baritone stays under its own license, the [GNU LGPL v3](baritone/LICENSE), which builds on the [GNU GPL v3](https://www.gnu.org/licenses/gpl-3.0.html). That license covers Baritone only, not Flattener.
 
-To build Flattener itself, see `build.sh`. It needs a Java 25 JDK, the Minecraft jar, its libraries with Fabric Loader and Fabric API, and the Baritone jar.
+To build Flattener itself, see `build.sh`. It needs a Java 25 JDK, the Minecraft jar, its libraries with Fabric Loader, Fabric API and Mod Menu, and the Baritone jar.
 
 Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.

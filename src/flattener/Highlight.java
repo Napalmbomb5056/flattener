@@ -9,9 +9,8 @@ import net.minecraft.gizmos.Gizmos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
-/** Paints every visible side of the blocks that will be dug red. */
+/** Paints every visible side of the blocks that will be dug in the chosen color. */
 final class Highlight {
-    private static final GizmoStyle RED = GizmoStyle.strokeAndFill(0xC0FF2020, 1.5f, 0x50FF2020);
     private static final double GAP = 0.01, RANGE = 128;
     private record Face(Vec3 a, Vec3 b, Direction side) {}
     private List<Face> faces = List.of();
@@ -68,7 +67,9 @@ final class Highlight {
 
     /** Must run inside the client tick: the game collects these boxes afresh every tick. */
     void draw(Vec3 eye) {
+        if (!Options.preview || faces.isEmpty()) return;
+        GizmoStyle style = GizmoStyle.strokeAndFill(0xC0000000 | Options.color.rgb, 1.5f, 0x50000000 | Options.color.rgb);
         for (Face f : faces) if (f.a.distanceToSqr(eye) < RANGE * RANGE || f.b.distanceToSqr(eye) < RANGE * RANGE)
-            Gizmos.rect(f.a, f.b, f.side, RED);
+            Gizmos.rect(f.a, f.b, f.side, style);
     }
 }
