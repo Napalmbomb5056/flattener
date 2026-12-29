@@ -17,10 +17,11 @@ import net.minecraft.world.level.block.state.properties.ChestType;
 /** The chests the player picked, and the ones to leave alone. Remembered per server and dimension in config/flattener-chests.txt. */
 final class ChestRules {
     private static final String ONLY = "only-picked-chests";
-    private static final String PICK = "picked: ";
+    private static final String PICK = "picked: ", GATHER = "gather: ";
     private final Path file = FabricLoader.getInstance().getConfigDir().resolve("flattener-chests.txt");
     private final TreeSet<String> blocked = new TreeSet<>();
     private final TreeSet<String> picked = new TreeSet<>();
+    private final java.util.TreeMap<String, String> gather = new java.util.TreeMap<>(); // place -> corners of the gathering area
     private boolean only;
 
     ChestRules() {
@@ -28,6 +29,7 @@ final class ChestRules {
             if (Files.exists(file)) for (String line : Files.readAllLines(file)) {
                 if (line.equals(ONLY)) only = true;
                 else if (line.startsWith(PICK)) picked.add(line.substring(PICK.length()));
+                else if (line.startsWith(GATHER)) { int cut = line.lastIndexOf("| ") + 2; gather.put(line.substring(GATHER.length(), cut), line.substring(cut)); }
                 else if (!line.isBlank()) blocked.add(line);
             }
         } catch (IOException e) { Bot.LOG.warn("couldn't read {}", file, e); }
@@ -48,6 +50,25 @@ final class ChestRules {
         if (blocked.isEmpty()) return false;
         for (BlockPos q : halves(level, p)) if (blocked.contains(key(level, q))) return true;
         return false;
+    }
+
+    /** The two corners of the gathering area in this world and dimension, or null. */
+    BlockPos[] gather(Level level) {
+        String box = gather.get(place(level));
+        if (box == null) return null;
+        try {
+            int[] n = java.util.Arrays.stream(box.split(" ")).mapToInt(Integer::parseInt).toArray();
+            return new BlockPos[] {new BlockPos(n[0], n[1], n[2]), new BlockPos(n[3], n[4], n[5])};
+        } catch (RuntimeException e) { return null; }
+    }
+
+    void setGather(Level level, BlockPos a, BlockPos b) {
+        if (a == null) gather.remove(place(level));
+        else {
+            BlockPos lo = BlockPos.min(a, b), hi = BlockPos.max(a, b);
+            gather.put(place(level), lo.getX() + " " + lo.getY() + " " + lo.getZ() + " " + hi.getX() + " " + hi.getY() + " " + hi.getZ());
+        }
+        save();
     }
 
     boolean anyBlocked(Level level) { return blocked.stream().anyMatch(s -> s.startsWith(place(level))); }
@@ -88,6 +109,7 @@ final class ChestRules {
     private boolean save() {
         List<String> lines = new ArrayList<>(blocked);
         for (String p : picked) lines.add(PICK + p);
+        gather.forEach((place, box) -> lines.add(GATHER + place + box));
         if (only) lines.add(0, ONLY);
         try { Files.createDirectories(file.getParent()); Files.write(file, lines); return true; }
         catch (IOException e) { Bot.LOG.warn("couldn't save {}", file, e); return false; }

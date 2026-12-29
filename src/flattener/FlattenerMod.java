@@ -41,6 +41,8 @@ public final class FlattenerMod implements ClientModInitializer {
                 .then(literal("only").executes(c -> run(() -> BOT.onlyPicked(true))))
                 .then(literal("any").executes(c -> run(() -> BOT.onlyPicked(false))))
                 .then(literal("block").executes(c -> run(BOT::blockChest))))
+            .then(literal("gather").executes(c -> run(BOT::markGather))
+                .then(literal("clear").executes(c -> run(BOT::clearGather))))
             .then(literal("settings").executes(c -> run(BOT::openSettings)))
             .then(literal("start").executes(c -> run(BOT::start)))
             .then(literal("stop").executes(c -> run(() -> BOT.stop("Stopped."))))

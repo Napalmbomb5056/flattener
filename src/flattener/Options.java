@@ -23,11 +23,18 @@ public final class Options {
         String label() { return name().charAt(0) + name().substring(1).toLowerCase(java.util.Locale.ROOT); }
     }
 
+    public enum Trees {
+        ANYWHERE("anywhere"), AREA("gather area"), NEVER("never");
+        final String label;
+        Trees(String label) { this.label = label; }
+    }
+
     static final List<Integer> COMEBACKS = List.of(0, 1, 3, 5, 10);
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("flattener.properties");
 
     public static Item item;
-    public static boolean fight, hunt, wholeChunk, preview;
+    public static boolean fight, hunt, wholeChunk, preview, explain;
+    public static Trees trees;
     public static int comebacks;
     public static Color color;
 
@@ -39,6 +46,8 @@ public final class Options {
         item = Items.WOODEN_HOE;
         fight = hunt = wholeChunk = preview = true;
         comebacks = 3;
+        explain = false;
+        trees = Trees.ANYWHERE;
         color = Color.RED;
     }
 
@@ -57,6 +66,8 @@ public final class Options {
         hunt = !"false".equals(p.getProperty("hunt-animals"));
         wholeChunk = !"false".equals(p.getProperty("pick-up-in-whole-chunk"));
         preview = !"false".equals(p.getProperty("show-preview"));
+        explain = "true".equals(p.getProperty("explain-actions"));
+        try { trees = Trees.valueOf(p.getProperty("chop-trees", "ANYWHERE")); } catch (IllegalArgumentException e) { }
         try { comebacks = Math.clamp(Integer.parseInt(p.getProperty("come-back-after-dying", "3")), 0, 10); } catch (NumberFormatException e) { }
         try { color = Color.valueOf(p.getProperty("preview-color", "RED")); } catch (IllegalArgumentException e) { }
     }
@@ -68,6 +79,8 @@ public final class Options {
         p.setProperty("hunt-animals", "" + hunt);
         p.setProperty("pick-up-in-whole-chunk", "" + wholeChunk);
         p.setProperty("show-preview", "" + preview);
+        p.setProperty("explain-actions", "" + explain);
+        p.setProperty("chop-trees", trees.name());
         p.setProperty("come-back-after-dying", "" + comebacks);
         p.setProperty("preview-color", color.name());
         try {

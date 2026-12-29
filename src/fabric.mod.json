@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "flattener",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "name": "Flattener",
   "description": "Digs an area flat using Baritone, crafting its own tools as it goes. Type /flatten in chat.",
   "license": "All-Rights-Reserved",

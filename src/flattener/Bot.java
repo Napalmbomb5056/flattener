@@ -201,9 +201,11 @@ public final class Bot {
         hoeReady = false;
         BlockPos p = hit.immutable();
         if (mc.player.isShiftKeyDown()) {
+            if (marking) { marking = false; say("Cancelled."); return true; }
             if (isStorage(mc.level.getBlockState(p))) toggleBlocked(p); else stop("Selection cleared.");
             return true;
         }
+        if (marking) { gatherClick(p); return true; }
         if (isStorage(mc.level.getBlockState(p))) {
             pick(p, true);
             return true;
@@ -310,6 +312,10 @@ public final class Bot {
         fullChests.clear();
         badChests.clear();
         badTrees.clear();
+        noWood.clear();
+        noWoodUntil = 0;
+        lastExplained = "";
+        marking = false;
         finishing = ironTried = warnedFood = false;
         broken.clear();
         skipped.clear();
@@ -425,10 +431,12 @@ public final class Bot {
         if (!mc.options.keyUse.isDown()) hoeReady = true;
         if (mc.level != chestLevel) { // joined a world or changed dimension: bring back the chests picked there
             chestLevel = mc.level;
+            marking = false;
             chests.clear();
             if (mc.level != null) chests.addAll(rules.picked(mc.level));
         }
         if (mc.player != null && mc.level == level) highlight.draw(mc.player.getEyePosition());
+        if (mc.player != null && mc.level != null) drawGather();
         if (preview && mc.level != level) clearPreview();
         if (resume) { comeBack(); return; }
         if (!running) return;
@@ -493,10 +501,12 @@ public final class Bot {
             if (eating) { eating = false; mc.options.keyUse.setDown(false); }
             restSince = ticks;
             doing = s == Guard.State.FIGHTING ? "fighting" : "running from danger";
+            explain(s == Guard.State.FIGHTING ? "Fighting." : "Running away: something dangerous is close.");
             return true;
         }
         if (eat()) { restSince = ticks; return true; }
         doing = "healing";
+        explain("Resting: I'm hurt.");
         boolean canHeal = p.getFoodData().getFoodLevel() >= 18;
         if (!canHeal && countItems(this::edible) > 0 && ticks - restSince < 20 * 20) return true; // landing, or a bite that got interrupted
         if (canHeal && ticks - restSince < 20 * 90) return true;
@@ -584,6 +594,7 @@ public final class Bot {
             if (left < bestLeft) { bestLeft = left; retries = 0; }
             if (retries++ > 5) { stop("I can't reach the last " + left + " blocks (often water or lava). The rest is done."); return; }
             doing = "digging";
+            explain("Digging.");
             set(settings().buildInLayers, true);
             boolean solid = false;
             for (BlockPos q : BlockPos.betweenClosed(min, max)) if (Area.needsDigging(level, q) && !Area.fallsOff(level.getBlockState(q))) { solid = true; break; }
@@ -602,6 +613,7 @@ public final class Bot {
             if (holes < bestLeft || bestLeft == 0) { bestLeft = holes; retries = 0; }
             if (retries++ > 5) filled = true;
             doing = "filling holes in the floor";
+            explain("Filling holes in the floor.");
             set(settings().buildInLayers, false);
             builder.build("fill", Area.fill(a, b), a);
             return;
@@ -660,6 +672,7 @@ public final class Bot {
         lastSweep = left;
         baritone().getPathingBehavior().cancelEverything();
         doing = "picking up blocks";
+        explain("Picking up dropped blocks.");
         then(new Step() {
             int count = -1, since;
             @Override public boolean run(int t) {
@@ -704,7 +717,7 @@ public final class Bot {
     private int sticks() { return countItems(s -> s.is(Items.STICK)); }
 
     private boolean needTools() {
-        if (left == 0) return false;
+        if (left == 0 || ticks < noWoodUntil) return false;
         return picks() == 0 || shovels() == 0 || (goodPicks() == 0 && stone() >= 10)
             || (swords() == 0 && stone() >= 12);
     }
@@ -720,7 +733,9 @@ public final class Bot {
         boolean table = countItems(s -> s.is(Items.CRAFTING_TABLE)) > 0 || nearbyTable() != null;
         int needPlanks = (table ? 0 : 4) + (stoneTier ? 0 : 3 * newPicks + newShovels)
             + (sticks() >= needSticks ? 0 : 2 * ((needSticks - sticks() + 3) / 4));
-        if (planks() + 4 * logs() < needPlanks) { getWood(); return; }
+        String what = newPicks > 0 ? "a pickaxe" : newShovels > 0 ? "a shovel" : "a sword";
+        if (planks() + 4 * logs() < needPlanks) { if (!getWood(needPlanks, what, true)) noWoodForTools(); return; }
+        explain("Making tools: I need " + what + ".");
 
         doing = "crafting tools";
         settings().allowInventory.value = false; // keep Baritone from shuffling items while we craft
@@ -861,22 +876,122 @@ public final class Bot {
 
     // ---------------------------------------------------------------- wood
 
-    private void getWood() {
+    private final Map<BlockPos, Integer> noWood = new HashMap<>(); // chests without wood, and when we looked
+    private int noWoodUntil;
+
+    /** Finds wood until we have the given number of planks: picked chests, then trees, then other chests. False when there is none. */
+    private boolean getWood(int need, String what, boolean essential) {
+        noWood.values().removeIf(t -> ticks - t > 20 * 300);
+        if (woodFromChest(need, what, false)) return true;
         Set<BlockPos> tree = findTree();
-        if (tree == null) {
-            stop("I need wood for tools and see no trees nearby. Put about 10 logs in your inventory, then /flatten start.");
-            return;
+        if (tree != null) {
+            explain("Chopping the tree at " + tree.iterator().next().toShortString() + ": I need wood for " + what + (chests.isEmpty() ? "." : " and your chests have none."));
+            doing = "chopping a tree";
+            harvest(tree, s -> s.is(ItemTags.LOGS));
+            return true;
         }
-        doing = "chopping a tree";
-        harvest(tree, s -> s.is(ItemTags.LOGS));
+        return essential && !rules.only() && woodFromChest(need, what, true);
+    }
+
+    private boolean woodFromChest(int need, String what, boolean others) {
+        if (freeSlots() == 0) return false;
+        BlockPos me = mc.player.blockPosition();
+        Predicate<BlockPos> open = c -> !noWood.containsKey(c) && !rules.isBlocked(mc.level, c) && !badChests.contains(c)
+            && mc.level.hasChunk(c.getX() >> 4, c.getZ() >> 4) && isStorage(level.getBlockState(c));
+        BlockPos chest = (others ? chestsNearby(me) : chests).stream().filter(open).min(Comparator.comparingDouble(c -> c.distSqr(me))).orElse(null);
+        if (chest == null) return false;
+        noWood.put(chest, ticks);
+        baritone().getPathingBehavior().cancelEverything();
+        doing = "getting wood from a chest";
+        explain("Looking in the chest at " + chest.toShortString() + " for wood: I need it for " + what + ".");
+        if (others) hands(false);
+        visit(chest);
+        then(t -> {
+            AbstractContainerMenu menu = mc.player.containerMenu;
+            if (menu == mc.player.inventoryMenu) { hands(true); return true; }
+            if (t % 4 != 3) return false;
+            if (planks() + 4 * logs() < need && freeSlots() > 0 && t < 200) for (var tag : List.of(ItemTags.LOGS, ItemTags.PLANKS)) for (Slot x : menu.slots)
+                if (!(x.container instanceof Inventory) && x.hasItem() && x.getItem().is(tag)) {
+                    noWood.remove(chest); // it may have more for next time
+                    press(menu, x.index, 0, ContainerInput.QUICK_MOVE);
+                    return false;
+                }
+            mc.player.closeContainer();
+            hands(true);
+            return true;
+        });
+        return true;
+    }
+
+    private List<BlockPos> chestsNearby(BlockPos me) {
+        List<BlockPos> found = new ArrayList<>();
+        for (int cx = (me.getX() - 32) >> 4; cx <= (me.getX() + 32) >> 4; cx++) for (int cz = (me.getZ() - 32) >> 4; cz <= (me.getZ() + 32) >> 4; cz++)
+            if (mc.level.hasChunk(cx, cz)) for (BlockPos c : mc.level.getChunk(cx, cz).getBlockEntities().keySet())
+                if (Math.abs(c.getY() - me.getY()) < 16) found.add(c.immutable());
+        return found;
+    }
+
+    /** No wood for tools. With a pickaxe we can still go on, just slower. */
+    private void noWoodForTools() {
+        String why = "I need wood for tools, but your chests have none and " + switch (Options.trees) {
+            case ANYWHERE -> "I see no trees nearby.";
+            case AREA -> rules.gather(mc.level) == null ? "you haven't marked a gathering area yet." : "I see no trees in the gathering area.";
+            case NEVER -> "chopping trees is turned off.";
+        };
+        if (picks() == 0) { stop(why + " Put about 10 logs in a picked chest or your inventory, then /flatten start."); return; }
+        if (noWoodUntil == 0) say(why + " I'll carry on with the tools I have.");
+        noWoodUntil = ticks + 20 * 60;
+    }
+
+    // ---- gathering area
+    private boolean marking;
+    private BlockPos gatherFirst;
+
+    void markGather() {
+        if (running || resume) { say("Stop me first with /flatten stop."); return; }
+        clearPreview();
+        marking = true;
+        gatherFirst = null;
+        say("Right-click two opposite corners of the place where I may chop trees, with the " + Options.itemName() + ". Sneak + right-click cancels.");
+    }
+
+    void clearGather() {
+        marking = false;
+        rules.setGather(mc.level, null, null);
+        say("Gathering area removed." + (Options.trees == Options.Trees.AREA ? " \"Chop trees\" is still set to the gathering area, so I won't chop any until you mark a new one." : ""));
+    }
+
+    private void gatherClick(BlockPos p) {
+        if (gatherFirst == null) { gatherFirst = p; say("First corner of the gathering area set. Now the opposite one."); return; }
+        if (Math.abs(gatherFirst.getX() - p.getX()) >= 128 || Math.abs(gatherFirst.getZ() - p.getZ()) >= 128) { say("That's too big, 128 blocks a side is the most. Click the second corner again."); return; }
+        marking = false;
+        rules.setGather(mc.level, gatherFirst, p);
+        Options.trees = Options.Trees.AREA;
+        Options.save();
+        say("Gathering area set (green while you hold the " + Options.itemName() + "). I'll only chop trees there. Change that with \"Chop trees\" in /flatten settings.");
+    }
+
+    /** Green box around the gathering area, while the player holds the selection item. */
+    private void drawGather() {
+        if (running || !mc.player.getMainHandItem().is(Options.item)) return;
+        BlockPos[] box = marking && gatherFirst != null ? new BlockPos[] {gatherFirst, gatherFirst} : rules.gather(mc.level);
+        if (box != null) net.minecraft.gizmos.Gizmos.cuboid(new net.minecraft.world.phys.AABB(box[0].getX(), box[0].getY(), box[0].getZ(), box[1].getX() + 1, box[1].getY() + 4, box[1].getZ() + 1),
+            net.minecraft.gizmos.GizmoStyle.strokeAndFill(0xC030E040, 2f, 0x1830E040));
+    }
+
+    private String lastExplained = "";
+
+    /** What we are about to do and why, if the player wants to know. */
+    private void explain(String text) {
+        if (!Options.explain || text.equals(lastExplained)) return;
+        lastExplained = text;
+        say("> " + text);
     }
 
     /** Nearest natural tree. Logs without wild leaves on them (houses!) are ignored. */
-    private Set<BlockPos> findTree() {
-        BlockPos p = mc.player.blockPosition();
-        List<BlockPos> found = new ArrayList<>();
-        for (int dx = -WOOD_RANGE; dx <= WOOD_RANGE; dx++) for (int dz = -WOOD_RANGE; dz <= WOOD_RANGE; dz++) {
-            int x = p.getX() + dx, z = p.getZ() + dz;
+    /** The lowest log of everything that could be a tree, between two corners (any height). */
+    private void logsIn(BlockPos a, BlockPos b, List<BlockPos> found) {
+        for (int x = a.getX(); x <= b.getX(); x++) for (int z = a.getZ(); z <= b.getZ(); z++) {
             if (!mc.level.hasChunk(x >> 4, z >> 4)) continue;
             int h = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
             for (int y = h; y > h - 14; y--) {
@@ -884,7 +999,21 @@ public final class Bot {
                 if (level.getBlockState(q).is(BlockTags.LOGS) && !level.getBlockState(q.below()).is(BlockTags.LOGS)) found.add(q);
             }
         }
+    }
+
+    private Set<BlockPos> findTree() {
+        BlockPos p = mc.player.blockPosition();
+        List<BlockPos> found = new ArrayList<>();
+        // Trees in the dig area have to go anyway, so those come first.
+        logsIn(min, max, found);
+        found.removeIf(q -> q.getY() < min.getY());
         found.sort(Comparator.comparingDouble(q -> q.distSqr(p)));
+        List<BlockPos> more = new ArrayList<>();
+        BlockPos[] area = Options.trees == Options.Trees.AREA ? rules.gather(mc.level) : null;
+        if (area != null) logsIn(area[0], area[1], more);
+        if (Options.trees == Options.Trees.ANYWHERE) logsIn(p.offset(-WOOD_RANGE, 0, -WOOD_RANGE), p.offset(WOOD_RANGE, 0, WOOD_RANGE), more);
+        more.sort(Comparator.comparingDouble(q -> q.distSqr(p)));
+        found.addAll(more);
         for (BlockPos base : found) {
             if (badTrees.contains(base)) continue;
             Set<BlockPos> logs = new LinkedHashSet<>();
@@ -920,6 +1049,7 @@ public final class Bot {
         ISchematic shape = Area.only(blocks, a, b);
         then(new Step() {
             int remaining = blocks.size() + 1, since;
+            final int travel = 600 + 6 * (int) Math.sqrt(a.distSqr(mc.player.blockPosition())); // a gathering area can be far off
             @Override public boolean run(int t) {
                 var builder = baritone().getBuilderProcess();
                 if (t == 0) {
@@ -931,7 +1061,7 @@ public final class Bot {
                 for (BlockPos q : blocks) if (!level.getBlockState(q).isAir()) now++;
                 if (now < remaining) { remaining = now; since = t; }
                 // Stop when done, stuck, or left with logs too high to reach.
-                if (now > 0 && t - since < (remaining == blocks.size() ? 600 : 160) && t < 20 * 120 && builder.isActive() && !builder.isPaused()) return false;
+                if (now > 0 && t - since < (remaining == blocks.size() ? travel : 160) && t < 20 * 90 + travel && builder.isActive() && !builder.isPaused()) return false;
                 if (now == blocks.size()) badTrees.addAll(blocks);
                 baritone().getPathingBehavior().cancelEverything();
                 return true;
@@ -1027,16 +1157,13 @@ public final class Bot {
         BlockPos chest = chests.stream().filter(open).min(nearest).orElse(null);
         boolean other = chest == null;
         if (other && essential && !rules.only()) {
-            List<BlockPos> found = new ArrayList<>();
-            for (int cx = (me.getX() - 32) >> 4; cx <= (me.getX() + 32) >> 4; cx++) for (int cz = (me.getZ() - 32) >> 4; cz <= (me.getZ() + 32) >> 4; cz++)
-                if (mc.level.hasChunk(cx, cz)) for (BlockPos c : mc.level.getChunk(cx, cz).getBlockEntities().keySet())
-                    if (Math.abs(c.getY() - me.getY()) < 16 && open.test(c)) found.add(c.immutable());
-            chest = found.stream().min(nearest).orElse(null);
+            chest = chestsNearby(me).stream().filter(open).min(nearest).orElse(null);
         }
         if (chest == null) return false;
         checked.put(chest, ticks);
         baritone().getPathingBehavior().cancelEverything();
         doing = "checking a chest for supplies";
+        explain("Looking in the chest at " + chest.toShortString() + ": I'm short of " + (noFood ? "food" : picks() == 0 || shovels() == 0 ? "tools" : "food, armor or gear") + ".");
         if (other) hands(false); // never dig through somebody's wall to reach a chest
         visit(chest);
         then(t -> {
@@ -1069,13 +1196,12 @@ public final class Bot {
         boolean table = own(s -> s.is(Items.CRAFTING_TABLE)) || nearbyTable() != null;
         int need = (shield ? 6 : 0) + (pick && sticks() < 2 ? 2 : 0) + (table ? 0 : 4);
         if (planks() + 4 * logs() < need) {
-            Set<BlockPos> tree = findTree();
-            if (tree == null) { ironTried = true; return false; }
-            doing = "chopping a tree";
-            harvest(tree, s -> s.is(ItemTags.LOGS));
-            return true;
+            if (getWood(need, shield ? "a shield" : "an iron pickaxe", false)) return true;
+            ironTried = true;
+            return false;
         }
         ironTried = true;
+        explain("Making " + (shield ? "a shield" : "an iron pickaxe") + ": I have the iron for it.");
         baritone().getPathingBehavior().cancelEverything();
         doing = "crafting iron gear";
         settings().allowInventory.value = false;
@@ -1128,6 +1254,7 @@ public final class Bot {
             .min(Comparator.comparingDouble(c -> c.distSqr(mc.player.blockPosition()))).orElse(null);
         if (chest == null) return makeChest();
         doing = "storing blocks";
+        explain("Putting blocks in the chest at " + chest.toShortString() + (finishing ? ": the digging is done." : ": my inventory is nearly full."));
         baritone().getPathingBehavior().cancelEverything();
         visit(chest);
         then(new Step() {
@@ -1190,17 +1317,17 @@ public final class Bot {
         boolean table = countItems(s -> s.is(Items.CRAFTING_TABLE)) > 0 || nearbyTable() != null;
         int needPlanks = have ? 0 : table ? 8 : 12;
         boolean needWood = planks() + 4 * logs() < needPlanks;
-        Set<BlockPos> tree = needWood ? findTree() : null;
         BlockPos spot = chestSpot();
-        if (chestTries++ >= 6 || spot == null || (needWood && tree == null)) {
+        if (needWood && spot != null && chestTries < 6 && getWood(needPlanks, "a chest", true)) { chestTries++; return true; }
+        if (chestTries++ >= 6 || spot == null || needWood) {
             warnedFull = true;
             say((spot == null ? "I see no good place for another chest." : needWood ? "I need wood for a chest and can't get any nearby." : "I couldn't make a chest here.")
                 + (finishing ? " The last blocks are in your inventory." : " I'll keep digging, but extra blocks stay on the ground. Pick another chest with the " + Options.itemName() + " after /flatten stop."));
             return false;
         }
         baritone().getPathingBehavior().cancelEverything();
-        if (needWood) { doing = "chopping a tree"; harvest(tree, s -> s.is(ItemTags.LOGS)); return true; }
         doing = "making a chest";
+        explain("Making a chest: " + (chests.isEmpty() ? "you haven't picked one." : "the others are full."));
         if (!have) {
             settings().allowInventory.value = false;
             for (int n = planks(); n < needPlanks; n += 4) craft(false, is(ItemTags.PLANKS));
@@ -1281,6 +1408,7 @@ public final class Bot {
             if (!want || !hold(this::edible)) return false;
             eating = true;
             doing = "eating";
+            explain("Eating.");
             if (!guard.healing()) baritone().getPathingBehavior().cancelEverything(); // the guard already holds Baritone still
         }
         if (food >= (guard.healing() ? 20 : 18) || !edible(mc.player.getInventory().getSelectedItem())) {

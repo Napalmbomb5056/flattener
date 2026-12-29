@@ -9,7 +9,7 @@ For **Minecraft Java 26.4.1** with **Fabric**. Client-side: you install it, the 
 ## What it does
 
 - **Marks the area with a wooden hoe**, shows every block it will remove in red, and estimates how long it will take
-- **Makes its own tools** from wood and stone it finds, and uses a shovel for dirt and a pickaxe for stone
+- **Makes its own tools** from stone it digs and wood from your chests or nearby trees, and uses a shovel for dirt and a pickaxe for stone
 - **Stores blocks in chests** you pick, or makes its own, and adds another when one is full
 - **Defends itself** against monsters with critical hits and a shield. It never attacks players. You can turn fighting off
 - **Looks after itself:** eats, puts on armor, and takes food and gear from chests when it needs them
@@ -20,7 +20,7 @@ For **Minecraft Java 26.4.1** with **Fabric**. Client-side: you install it, the 
 
 1. Install [Fabric](https://fabricmc.net/) for Minecraft 26.4.1, and put [Fabric API](https://modrinth.com/mod/fabric-api) in your `mods` folder.
 2. Download both files from this repository's Releases page and put them in your `mods` folder:
-   - `flattener-1.8.0.jar`
+   - `flattener-1.8.1.jar`
    - `baritone-fabric-26.4.1.jar` (a modified Baritone, see below)
 3. Remove any other version of Baritone or Flattener.
 4. Optional: install [Mod Menu](https://modrinth.com/mod/modmenu) to get a settings button in your mod list.
@@ -57,6 +57,8 @@ These work while the bot is stopped. You can use another item instead of the woo
 | `/flatten pos1`, `pos2` | Set the corners without the hoe |
 | `/flatten size <east-west> <north-south>` | Mark an area centred on you |
 | `/flatten floor [y]` | Set the height you'll walk on |
+| `/flatten gather` | Mark a gathering area with two right-clicks |
+| `/flatten gather clear` | Remove the gathering area |
 | `/flatten settings` | Open the settings screen |
 | `/flatten schematic` | Use the area of your Litematica placement |
 | `/flatten chest` | Pick the chest you're looking at |
@@ -64,7 +66,7 @@ These work while the bot is stopped. You can use another item instead of the woo
 | `/flatten chest only` | Only use chests you picked, and ones the bot made |
 | `/flatten chest any` | Also use other nearby chests when food or tools run out (default) |
 
-Picked chests and the blacklist are saved in `config/flattener-chests.txt`.
+Picked chests, the blacklist and the gathering area are saved in `config/flattener-chests.txt`.
 
 ## Settings
 
@@ -79,9 +81,12 @@ Open them from Mod Menu, or type `/flatten settings`.
 | Hunt for food | Kills farm animals nearby when there's nothing left to eat | On |
 | Return after dying | How many times it goes back for its items and carries on | 3 times |
 | Pick up items | In the whole chunk, or only in and right next to your area | Whole chunk |
+| Chop trees | Where it may chop trees when your chests have no wood: anywhere nearby, only in the gathering area, or never. Trees in the dig area are always removed | Anywhere |
+| Mark gathering area | The place where it may chop trees. Shown in green while you hold the selection item | None |
+| Explain actions | Says in chat what it's about to do, and why | Off |
 | Show preview, Preview color | The colored blocks that show what will be removed | On, red |
 
-They're saved in `config/flattener.properties`.
+They're saved in `config/flattener.properties`. The gathering area is saved with your chests, separately for each world and dimension.
 
 ## Known limits
 

@@ -9,6 +9,7 @@ import net.minecraft.client.gui.layouts.GridLayout;
 import net.minecraft.client.gui.layouts.HeaderAndFooterLayout;
 import net.minecraft.client.gui.layouts.LinearLayout;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
@@ -73,6 +74,22 @@ public final class SettingsScreen extends Screen {
         color.active = Options.preview;
         rows.addChild(onOff("Show preview", "Colors in the blocks that will be removed.", Options.preview, on -> { Options.preview = on; color.active = on; }));
         rows.addChild(color);
+
+        BlockPos[] area = minecraft.level == null ? null : rules.gather(minecraft.level);
+        rows.addChild(CycleButton.<Options.Trees>builder(t -> text(t.label), Options.trees)
+            .withValues(Options.Trees.values()).withTooltip(t -> tip(switch (t) {
+                case ANYWHERE -> "Chops trees nearby when it needs wood and your chests have none.";
+                case AREA -> "Only chops trees in your gathering area" + (area == null && minecraft.level != null ? ". You haven't marked one here yet." : ".");
+                case NEVER -> "Only uses wood from its inventory and from chests.";
+            } + " Trees in the dig area are always removed."))
+            .create(0, 0, 150, 20, text("Chop trees"), (b, t) -> Options.trees = t));
+        Button gather = Button.builder(text(area == null ? "Mark gathering area" : "Remove gathering area"), b -> {
+            if (area == null) { minecraft.gui.setScreen(null); FlattenerMod.BOT.markGather(); }
+            else { FlattenerMod.BOT.clearGather(); rebuildWidgets(); }
+        }).width(150).tooltip(text("The place where the bot may chop trees. Marked with two right-clicks, like the dig area.")).build();
+        gather.active = minecraft.level != null && !FlattenerMod.BOT.isRunning();
+        rows.addChild(gather);
+        rows.addChild(onOff("Explain actions", "Says in chat what it's about to do, and why.", Options.explain, on -> Options.explain = on), 2, grid.newCellSettings().alignHorizontallyCenter());
         layout.addToContents(grid);
 
         LinearLayout footer = layout.addToFooter(LinearLayout.horizontal().spacing(8));
