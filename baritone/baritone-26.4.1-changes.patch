@@ -1,0 +1,520 @@
+diff --git a/fabric/src/main/resources/fabric.mod.json b/fabric/src/main/resources/fabric.mod.json
+index 38ed3e5..1a3428f 100644
+--- a/fabric/src/main/resources/fabric.mod.json
++++ b/fabric/src/main/resources/fabric.mod.json
+@@ -24,8 +24,8 @@
+       "mixins.baritone.json"
+   ],
+   "depends": {
+-    "fabricloader": ">=0.19.5",
+-    "minecraft": "~26.3"
++    "fabricloader": ">=0.20.1",
++    "minecraft": "~26.4.1"
+   },
+   "custom": {
+     "modmenu": {
+diff --git a/gradle.properties b/gradle.properties
+index 8f213f4..91c9b65 100644
+--- a/gradle.properties
++++ b/gradle.properties
+@@ -1,20 +1,20 @@
+ org.gradle.jvmargs=-Xmx4G
+ 
+-available_loaders=fabric,forge,neoforge,tweaker
++available_loaders=fabric
+ 
+-mod_version=1.20.0
++mod_version=1.21.0-local-26.4.1
+ maven_group=baritone
+ archives_base_name=baritone
+ 
+ java_version=25
+ 
+-minecraft_version=26.3
++minecraft_version=26.4.1
+ 
+-forge_version=66.0.2
++forge_version=67.0.0
+ 
+-neoforge_version=6-beta
++neoforge_version=16-beta
+ 
+-fabric_version=0.19.5
++fabric_version=0.20.1
+ 
+ // These dependencies are used for common and tweaker
+ // while mod loaders usually ship their own version
+diff --git a/src/api/java/baritone/api/utils/BlockOptionalMeta.java b/src/api/java/baritone/api/utils/BlockOptionalMeta.java
+index 7f3da8b..9170e8d 100644
+--- a/src/api/java/baritone/api/utils/BlockOptionalMeta.java
++++ b/src/api/java/baritone/api/utils/BlockOptionalMeta.java
+@@ -282,8 +282,8 @@ public final class BlockOptionalMeta {
+         private static Unsafe unsafe = getUnsafe();
+         private static CompletableFuture<RegistryAccess> registryAccess = load();
+ 
+-        public ServerLevelStub(MinecraftServer $$0, Executor $$1, LevelStorageSource.LevelStorageAccess $$2, ServerLevelData $$3, ResourceKey<Level> $$4, LevelStem $$5, boolean $$6, long $$7, List<CustomSpawner> $$8, boolean $$9) {
+-            super($$0, $$1, $$2, $$3, $$4, $$5, $$6, $$7, $$8, $$9);
++        public ServerLevelStub(MinecraftServer $$0, Executor $$1, LevelStorageSource.LevelStorageAccess $$2, ServerLevelData $$3, ResourceKey<Level> $$4, LevelStem $$5, List<CustomSpawner> $$6, boolean $$7) {
++            super($$0, $$1, $$2, $$3, $$4, $$5, $$6, $$7);
+         }
+ 
+         @Override
+diff --git a/src/launch/java/baritone/launch/mixins/MixinCommandSuggestionHelper.java b/src/launch/java/baritone/launch/mixins/MixinCommandSuggestionHelper.java
+index 2bcdb2d..fad23a7 100644
+--- a/src/launch/java/baritone/launch/mixins/MixinCommandSuggestionHelper.java
++++ b/src/launch/java/baritone/launch/mixins/MixinCommandSuggestionHelper.java
+@@ -19,12 +19,12 @@ package baritone.launch.mixins;
+ 
+ import baritone.api.BaritoneAPI;
+ import baritone.api.event.events.TabCompleteEvent;
+-import com.mojang.brigadier.ParseResults;
+ import com.mojang.brigadier.context.StringRange;
+ import com.mojang.brigadier.suggestion.Suggestion;
+ import com.mojang.brigadier.suggestion.Suggestions;
+ import net.minecraft.client.gui.components.CommandSuggestions;
+ import net.minecraft.client.gui.components.EditBox;
++import net.minecraft.commands.SuggestionBox;
+ import org.spongepowered.asm.mixin.Final;
+ import org.spongepowered.asm.mixin.Mixin;
+ import org.spongepowered.asm.mixin.Shadow;
+@@ -53,7 +53,7 @@ public class MixinCommandSuggestionHelper {
+     private List<String> commandUsage;
+ 
+     @Shadow
+-    private ParseResults currentParse;
++    private SuggestionBox.Result currentParse;
+ 
+     @Shadow
+     private CompletableFuture<Suggestions> pendingSuggestions;
+diff --git a/src/launch/java/baritone/launch/mixins/MixinEntity.java b/src/launch/java/baritone/launch/mixins/MixinEntity.java
+index ef06e5a..b8fc424 100644
+--- a/src/launch/java/baritone/launch/mixins/MixinEntity.java
++++ b/src/launch/java/baritone/launch/mixins/MixinEntity.java
+@@ -22,7 +22,9 @@ import baritone.api.IBaritone;
+ import baritone.api.Settings;
+ import baritone.api.event.events.RotationMoveEvent;
+ import net.minecraft.client.player.LocalPlayer;
++import net.minecraft.tags.TagKey;
+ import net.minecraft.world.entity.Entity;
++import net.minecraft.world.level.material.Fluid;
+ import org.spongepowered.asm.mixin.Mixin;
+ import org.spongepowered.asm.mixin.Shadow;
+ import org.spongepowered.asm.mixin.Unique;
+@@ -95,14 +97,14 @@ public class MixinEntity {
+             method = "updateSwimming",
+             at = @At(
+                     value = "INVOKE",
+-                    target = "Lnet/minecraft/world/entity/Entity;isUnderWater()Z"
++                    target = "Lnet/minecraft/world/entity/Entity;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z"
+             )
+     )
+     // With LexForge both redirectors will fire. The results of both calls are or-ed and
+     // we do the same in both redirects, so this is correct, albeit a bit silly.
+     @Group(name="allowSwimStart", min=1, max=2)
+-    private boolean allowSwimStart(Entity self) {
+-        return overrideAllowSimming(self) || self.isUnderWater();
++    private boolean allowSwimStart(Entity self, TagKey<Fluid> fluidTag) {
++        return overrideAllowSimming(self) || self.isEyeInFluid(fluidTag);
+     }
+ 
+     @Redirect(
+diff --git a/src/launch/java/baritone/launch/mixins/MixinRenderPipelines.java b/src/launch/java/baritone/launch/mixins/MixinRenderPipelines.java
+index 4f07497..275620a 100644
+--- a/src/launch/java/baritone/launch/mixins/MixinRenderPipelines.java
++++ b/src/launch/java/baritone/launch/mixins/MixinRenderPipelines.java
+@@ -18,34 +18,19 @@
+ package baritone.launch.mixins;
+ 
+ import baritone.utils.accessor.IRenderPipelines;
+-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+-import net.minecraft.client.renderer.RenderPipelines;
++import com.mojang.blaze3d.pipeline.RenderPipeline;
++import net.minecraft.client.renderer.pipeline.RenderPipelines;
+ import org.spongepowered.asm.mixin.Final;
+ import org.spongepowered.asm.mixin.Mixin;
+ import org.spongepowered.asm.mixin.Shadow;
+ 
+ @Mixin(RenderPipelines.class)
+ public class MixinRenderPipelines implements IRenderPipelines {
+-    @Final @Shadow
+-    private static RenderPipeline.Snippet LINES_SNIPPET;
+-
+     @Final @Shadow
+     private static RenderPipeline.Snippet MATRICES_FOG_SNIPPET;
+ 
+-    @Shadow
+-    private static RenderPipeline register(final RenderPipeline renderPipeline) { return null; }
+-
+-    public RenderPipeline.Snippet getLinesSnippet() {
+-        return LINES_SNIPPET;
+-    }
+-
+     @Override
+     public RenderPipeline.Snippet getMatricesFogSnippet() {
+         return MATRICES_FOG_SNIPPET;
+     }
+-
+-    @Override
+-    public RenderPipeline baritone$registerPipeline(final RenderPipeline pipeline) {
+-        return register(pipeline);
+-    }
+ }
+diff --git a/src/launch/java/baritone/launch/mixins/MixinWorldRenderer.java b/src/launch/java/baritone/launch/mixins/MixinWorldRenderer.java
+index 425ccf1..91a853c 100644
+--- a/src/launch/java/baritone/launch/mixins/MixinWorldRenderer.java
++++ b/src/launch/java/baritone/launch/mixins/MixinWorldRenderer.java
+@@ -26,7 +26,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
+ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+ import net.minecraft.client.renderer.LevelRenderer;
+ import net.minecraft.client.renderer.state.level.CameraRenderState;
+-import org.joml.Vector4f;
+ import org.spongepowered.asm.mixin.Mixin;
+ import org.spongepowered.asm.mixin.injection.At;
+ import org.spongepowered.asm.mixin.injection.Inject;
+@@ -43,7 +42,7 @@ public class MixinWorldRenderer {
+             method = "render",
+             at = @At("RETURN")
+     )
+-    private void onStartHand(final GraphicsResourceAllocator resourceAllocator, final boolean renderOutline, final CameraRenderState cameraState, final GpuBufferSlice terrainFog, final Vector4f fogColor, final boolean shouldRenderSky, final boolean consistentDepthRequired, final CallbackInfo ci) {
++    private void onStartHand(final GraphicsResourceAllocator resourceAllocator, final boolean renderOutline, final CameraRenderState cameraState, final GpuBufferSlice fogBuffer, final boolean consistentDepthRequired, final CallbackInfo ci) {
+         try {
+             for (IBaritone ibaritone : BaritoneAPI.getProvider().getAllBaritones()) {
+                 PoseStack poseStack = new PoseStack();
+diff --git a/src/main/java/baritone/behavior/InventoryBehavior.java b/src/main/java/baritone/behavior/InventoryBehavior.java
+index f610ef6..c141f09 100644
+--- a/src/main/java/baritone/behavior/InventoryBehavior.java
++++ b/src/main/java/baritone/behavior/InventoryBehavior.java
+@@ -147,7 +147,7 @@ public final class InventoryBehavior extends Behavior implements Helper {
+             if (stack.isEmpty()) {
+                 continue;
+             }
+-            if (Baritone.settings().itemSaver.value && (stack.getDamageValue() + Baritone.settings().itemSaverThreshold.value) >= stack.getMaxDamage() && stack.getMaxDamage() > 1) {
++            if (Baritone.settings().itemSaver.value && !ToolSet.isCheap(stack) && (stack.getDamageValue() + Baritone.settings().itemSaverThreshold.value) >= stack.getMaxDamage() && stack.getMaxDamage() > 1) {
+                 continue;
+             }
+             if (stack.getItem().components().has(DataComponents.TOOL)) {
+diff --git a/src/main/java/baritone/pathing/movement/MovementHelper.java b/src/main/java/baritone/pathing/movement/MovementHelper.java
+index 73cf082..0b20ac7 100644
+--- a/src/main/java/baritone/pathing/movement/MovementHelper.java
++++ b/src/main/java/baritone/pathing/movement/MovementHelper.java
+@@ -446,7 +446,7 @@ public interface MovementHelper extends ActionCosts, Helper {
+             if (up == Blocks.LILY_PAD || up instanceof CarpetBlock) {
+                 return true;
+             }
+-            if (MovementHelper.isFlowing(x, y, z, state, bsi) || upState.getFluidState().getType() == Fluids.FLOWING_WATER) {
++            if (MovementHelper.isFlowing(x, y, z, state, bsi) || (isWater(upState) && !upState.getFluidState().isSource())) {
+                 // the only scenario in which we can walk on flowing water is if it's under still water with jesus off
+                 return isWater(upState) && !Baritone.settings().assumeWalkOnWater.value;
+             }
+@@ -503,7 +503,7 @@ public interface MovementHelper extends ActionCosts, Helper {
+ 
+     static boolean canUseFrostWalker(CalculationContext context, BlockState state) {
+         return context.frostWalker != 0
+-                && state == FrostedIceBlock.meltsInto()
++                && state == Blocks.WATER.defaultBlockState()
+                 && state.getValue(LiquidBlock.LEVEL) == 0;
+     }
+ 
+@@ -511,7 +511,7 @@ public interface MovementHelper extends ActionCosts, Helper {
+         boolean hasFrostWalker = hasFrostWalker(ctx);
+         BlockState state = BlockStateInterface.get(ctx, pos);
+         return hasFrostWalker
+-                && state == FrostedIceBlock.meltsInto()
++                && state == Blocks.WATER.defaultBlockState()
+                 && state.getValue(LiquidBlock.LEVEL) == 0;
+     }
+ 
+@@ -737,8 +737,7 @@ public interface MovementHelper extends ActionCosts, Helper {
+      * @return Whether or not the block is water
+      */
+     static boolean isWater(BlockState state) {
+-        Fluid f = state.getFluidState().getType();
+-        return f == Fluids.WATER || f == Fluids.FLOWING_WATER;
++        return state.getFluidState().getType() == Fluids.WATER;
+     }
+ 
+     /**
+@@ -767,8 +766,7 @@ public interface MovementHelper extends ActionCosts, Helper {
+     }
+ 
+     static boolean isLava(BlockState state) {
+-        Fluid f = state.getFluidState().getType();
+-        return f == Fluids.LAVA || f == Fluids.FLOWING_LAVA;
++        return state.getFluidState().getType() == Fluids.LAVA;
+     }
+ 
+     /**
+diff --git a/src/main/java/baritone/process/BuilderProcess.java b/src/main/java/baritone/process/BuilderProcess.java
+index 41ae661..fa85a48 100644
+--- a/src/main/java/baritone/process/BuilderProcess.java
++++ b/src/main/java/baritone/process/BuilderProcess.java
+@@ -265,9 +265,29 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
+         return state;
+     }
+ 
++    // Local change: finish the block we started on, then take the nearest one. Picking the first reachable
++    // block in scan order flickers between blocks at the edge of reach, and every switch resets the progress.
++    private BetterBlockPos breaking;
++
++    private boolean wantsBreak(BuilderCalculationContext bcc, int x, int y, int z) {
++        BlockState curr = bcc.bsi.get0(x, y, z);
++        BlockState desired = bcc.getSchematic(x, y, z, curr);
++        return desired != null && !(curr.getBlock() instanceof AirBlock)
++                && !(curr.getBlock() == Blocks.WATER || curr.getBlock() == Blocks.LAVA) && !valid(curr, desired, false);
++    }
++
+     private Optional<Pair<BetterBlockPos, Rotation>> toBreakNearPlayer(BuilderCalculationContext bcc) {
++        double reach = ctx.playerController().getBlockReachDistance();
+         BetterBlockPos center = ctx.playerFeet();
+         BetterBlockPos pathStart = baritone.getPathingBehavior().pathStart();
++        if (breaking != null && wantsBreak(bcc, breaking.x, breaking.y, breaking.z)) {
++            Optional<Rotation> rot = RotationUtils.reachable(ctx, breaking, reach);
++            if (rot.isPresent()) {
++                return Optional.of(new Pair<>(breaking, rot.get()));
++            }
++        }
++        breaking = null;
++        List<BetterBlockPos> candidates = new ArrayList<>();
+         for (int dx = -5; dx <= 5; dx++) {
+             for (int dy = Baritone.settings().breakFromAbove.value ? -1 : 0; dy <= 5; dy++) {
+                 for (int dz = -5; dz <= 5; dz++) {
+@@ -277,18 +297,46 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
+                     if (dy == -1 && x == pathStart.x && z == pathStart.z) {
+                         continue; // dont mine what we're supported by, but not directly standing on
+                     }
+-                    BlockState desired = bcc.getSchematic(x, y, z, bcc.bsi.get0(x, y, z));
+-                    if (desired == null) {
+-                        continue; // irrelevant
++                    if (wantsBreak(bcc, x, y, z)) {
++                        candidates.add(new BetterBlockPos(x, y, z));
+                     }
+-                    BlockState curr = bcc.bsi.get0(x, y, z);
+-                    if (!(curr.getBlock() instanceof AirBlock) && !(curr.getBlock() == Blocks.WATER || curr.getBlock() == Blocks.LAVA) && !valid(curr, desired, false)) {
+-                        BetterBlockPos pos = new BetterBlockPos(x, y, z);
+-                        Optional<Rotation> rot = RotationUtils.reachable(ctx, pos, ctx.playerController().getBlockReachDistance());
+-                        if (rot.isPresent()) {
+-                            return Optional.of(new Pair<>(pos, rot.get()));
+-                        }
++                }
++            }
++        }
++        Vec3 eyes = ctx.player().getEyePosition(1.0F);
++        candidates.sort(Comparator.comparingDouble(p -> Vec3.atCenterOf(p).distanceToSqr(eyes)));
++        for (BetterBlockPos pos : candidates) {
++            Optional<Rotation> rot = RotationUtils.reachable(ctx, pos, reach - 0.2);
++            if (rot.isPresent()) {
++                breaking = pos;
++                return Optional.of(new Pair<>(pos, rot.get()));
++            }
++        }
++        // Local change: grass or flowers on top can hide a block that is otherwise in reach. Cut those only then.
++        candidates.add(new BetterBlockPos(pathStart.x, center.y - 1, pathStart.z));
++        for (BetterBlockPos pos : candidates) {
++            BetterBlockPos plant = pos.above();
++            if (bcc.bsi.get0(plant).getBlock() instanceof net.minecraft.world.level.block.VegetationBlock && wantsBreak(bcc, pos.x, pos.y, pos.z)) {
++                Optional<Rotation> rot = RotationUtils.reachable(ctx, plant, reach - 0.2);
++                if (rot.isPresent()) {
++                    return Optional.of(new Pair<>(plant, rot.get()));
++                }
++            }
++        }
++        // Local change: the only block left may be the one we stand on. Dig it if there is safe ground right below.
++        BetterBlockPos support = new BetterBlockPos(pathStart.x, center.y - 1, pathStart.z);
++        if (Baritone.settings().breakFromAbove.value && wantsBreak(bcc, support.x, support.y, support.z)) {
++            for (int depth = 1; depth <= 3; depth++) {
++                if (MovementHelper.canWalkOn(bcc.bsi, support.x, support.y - depth, support.z)) {
++                    Optional<Rotation> rot = RotationUtils.reachable(ctx, support, reach);
++                    if (rot.isPresent()) {
++                        breaking = support;
++                        return Optional.of(new Pair<>(support, rot.get()));
+                     }
++                    break;
++                }
++                if (!(bcc.bsi.get0(support.x, support.y - depth, support.z).getBlock() instanceof AirBlock)) {
++                    break; // water, lava or something odd
+                 }
+             }
+         }
+diff --git a/src/main/java/baritone/utils/GuiClick.java b/src/main/java/baritone/utils/GuiClick.java
+index 74f6ca7..58373b7 100644
+--- a/src/main/java/baritone/utils/GuiClick.java
++++ b/src/main/java/baritone/utils/GuiClick.java
+@@ -65,9 +65,9 @@ public class GuiClick extends Screen implements Helper {
+     }
+ 
+     @Override
+-    public void extractRenderState(GuiGraphicsExtractor grapics, int mouseX, int mouseY, float partialTicks) {
+-        double mx = mc.mouseHandler.xpos();
+-        double my = mc.mouseHandler.ypos();
++    public void extractRenderState(GuiGraphicsExtractor grapics) {
++        double mx = mc.mouseHandler.getScaledXPos(mc.getWindow()) * mc.getWindow().getScreenWidth() / mc.getWindow().getGuiScaledWidth();
++        double my = mc.mouseHandler.getScaledYPos(mc.getWindow()) * mc.getWindow().getScreenHeight() / mc.getWindow().getGuiScaledHeight();
+ 
+         my = mc.getWindow().getScreenHeight() - my;
+         my *= mc.getWindow().getHeight() / (double) mc.getWindow().getScreenHeight();
+@@ -88,7 +88,7 @@ public class GuiClick extends Screen implements Helper {
+     }
+ 
+     @Override
+-    public void extractBackground(GuiGraphicsExtractor grapics, int mouseX, int mouseY, float partialTicks) {
++    public void extractBackground(GuiGraphicsExtractor grapics) {
+         // Prevent default background rendering
+     }
+ 
+diff --git a/src/main/java/baritone/utils/IRenderer.java b/src/main/java/baritone/utils/IRenderer.java
+index abc0078..b03814f 100644
+--- a/src/main/java/baritone/utils/IRenderer.java
++++ b/src/main/java/baritone/utils/IRenderer.java
+@@ -22,6 +22,7 @@ import baritone.api.Settings;
+ import baritone.utils.accessor.IEntityRenderManager;
+ import baritone.utils.accessor.IRenderPipelines;
+ import baritone.utils.accessor.IRenderType;
++import com.mojang.blaze3d.pipeline.RenderPipeline;
+ import com.mojang.blaze3d.systems.RenderSystem;
+ import com.mojang.blaze3d.vertex.BufferBuilder;
+ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+@@ -29,9 +30,10 @@ import com.mojang.blaze3d.vertex.PoseStack;
+ import com.mojang.renderpearl.api.pipeline.*;
+ import net.minecraft.client.Minecraft;
+ import net.minecraft.client.renderer.BindGroupLayouts;
+-import net.minecraft.client.renderer.RenderPipelines;
++import net.minecraft.client.renderer.RenderPassLayouts;
+ import net.minecraft.client.renderer.StagedVertexBuffer;
+ import net.minecraft.client.renderer.blockentity.BeaconRenderer;
++import net.minecraft.client.renderer.pipeline.RenderPipelines;
+ import net.minecraft.client.renderer.rendertype.RenderSetup;
+ import net.minecraft.client.renderer.rendertype.RenderType;
+ import net.minecraft.client.renderer.rendertype.RenderTypes;
+@@ -51,7 +53,11 @@ public interface IRenderer {
+     StagedVertexBuffer stagedVertexBuffer = new StagedVertexBuffer(() -> "Baritone Render", 256);
+     IEntityRenderManager renderManager = (IEntityRenderManager) Minecraft.getInstance().getEntityRenderDispatcher();
+     Settings settings = BaritoneAPI.getSettings();
+-    RenderPipeline.Snippet BARITONE_LINES_SNIPPET = RenderPipeline.builder(((IRenderPipelines) new RenderPipelines()).getLinesSnippet())
++    RenderPipeline.Snippet BARITONE_LINES_SNIPPET = RenderPipeline.builder(((IRenderPipelines) new RenderPipelines()).getMatricesFogSnippet())
++        .withVertexShader("core/rendertype_lines")
++        .withFragmentShader("core/rendertype_lines")
++        .withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR_NORMAL_LINE_WIDTH)
++        .withPrimitiveTopology(PrimitiveTopology.LINES)
+         .withColorTargetState(new ColorTargetState(new BlendFunction(
+             BlendFactor.SRC_ALPHA,
+             BlendFactor.ONE_MINUS_SRC_ALPHA,
+@@ -70,23 +76,23 @@ public interface IRenderer {
+             .withPrimitiveTopology(PrimitiveTopology.QUADS)
+             .buildSnippet();
+ 
+-    RenderPipeline BEACON_BEAM_OPAQUE = ((IRenderPipelines) new RenderPipelines()).baritone$registerPipeline(RenderPipeline.builder(BARITONE_BEACON_BEAM_SNIPPET)
++    RenderPipeline BEACON_BEAM_OPAQUE = RenderPipeline.builder(BARITONE_BEACON_BEAM_SNIPPET)
+             .withLocation("pipeline/baritone_beacon_beam_opaque")
+             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+             .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
+             .withCull(true)
+-            .build());
++            .build();
+ 
+-    RenderPipeline BEACON_BEAM_TRANSLUCENT = ((IRenderPipelines) new RenderPipelines()).baritone$registerPipeline(RenderPipeline.builder(BARITONE_BEACON_BEAM_SNIPPET)
++    RenderPipeline BEACON_BEAM_TRANSLUCENT = RenderPipeline.builder(BARITONE_BEACON_BEAM_SNIPPET)
+             .withLocation("pipeline/baritone_beacon_beam_translucent")
+             .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+             .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
+             .withCull(true)
+-            .build());
++            .build();
+ 
+     RenderType linesWithDepthRenderType = ((IRenderType) RenderTypes.lines()).createRenderType(
+         "renderType/baritone_lines_with_depth",
+-        RenderSetup.builder(RenderPipeline.builder(BARITONE_LINES_SNIPPET)
++        RenderSetup.nonOitBuilder(RenderPipeline.builder(BARITONE_LINES_SNIPPET)
+             .withLocation("pipelines/baritone_lines_with_depth")
+             .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false))
+             .build())
+@@ -94,7 +100,7 @@ public interface IRenderer {
+     );
+     RenderType linesNoDepthRenderType = ((IRenderType) RenderTypes.lines()).createRenderType(
+         "renderType/baritone_lines_no_depth",
+-        RenderSetup.builder(RenderPipeline.builder(BARITONE_LINES_SNIPPET)
++        RenderSetup.nonOitBuilder(RenderPipeline.builder(BARITONE_LINES_SNIPPET)
+                 .withLocation("pipelines/baritone_lines_no_depth")
+                 .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
+                 .build())
+@@ -105,7 +111,7 @@ public interface IRenderer {
+     BiFunction<Identifier, Boolean, RenderType> BEACON_BEAM = Util.memoize(
+             (identifier, boolean_) -> ((IRenderType) RenderTypes.beaconBeam(BeaconRenderer.BEAM_LOCATION, boolean_)).createRenderType(
+                     boolean_ ? "renderType/baritone_beacon_beam_translucent" : "renderType/baritone_beacon_beam_opaque",
+-            RenderSetup.builder(boolean_ ? BEACON_BEAM_TRANSLUCENT : BEACON_BEAM_OPAQUE)
++            RenderSetup.nonOitBuilder(boolean_ ? BEACON_BEAM_TRANSLUCENT : BEACON_BEAM_OPAQUE)
+                     .withTexture("Sampler0", identifier)
+                     .sortOnUpload()
+                     .createRenderSetup())
+@@ -149,6 +155,7 @@ public interface IRenderer {
+             var renderTarget = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+             try (var renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                 () -> "Baritone Render Pass",
++                RenderPassLayouts.COLOR_DEPTH,
+                 renderTarget.getColorTextureView(),
+                 Optional.empty(),
+                 renderTarget.getDepthTextureView(),
+diff --git a/src/main/java/baritone/utils/ToolSet.java b/src/main/java/baritone/utils/ToolSet.java
+index 420b5f6..977f9bf 100644
+--- a/src/main/java/baritone/utils/ToolSet.java
++++ b/src/main/java/baritone/utils/ToolSet.java
+@@ -28,6 +28,7 @@ import net.minecraft.world.effect.MobEffects;
+ import net.minecraft.world.entity.ai.attributes.Attributes;
+ import net.minecraft.world.item.Item;
+ import net.minecraft.world.item.ItemStack;
++import net.minecraft.world.item.Items;
+ import net.minecraft.world.item.enchantment.Enchantment;
+ import net.minecraft.world.item.enchantment.EnchantmentEffectComponents;
+ import net.minecraft.world.item.enchantment.Enchantments;
+@@ -46,6 +47,13 @@ import java.util.function.ToDoubleFunction;
+  */
+ public class ToolSet {
+ 
++    /** Local change: plain wooden and stone tools are used until they break instead of being saved. */
++    public static boolean isCheap(ItemStack s) {
++        return !s.isEnchanted() && (s.is(Items.WOODEN_PICKAXE) || s.is(Items.WOODEN_SHOVEL)
++                || s.is(Items.STONE_PICKAXE) || s.is(Items.STONE_SHOVEL));
++    }
++
++
+     /**
+      * A cache mapping a {@link Block} to how long it will take to break
+      * with this toolset, given the optimum tool is used.
+@@ -155,7 +163,7 @@ public class ToolSet {
+                 continue;
+             }
+ 
+-            if (Baritone.settings().itemSaver.value && (itemStack.getDamageValue() + Baritone.settings().itemSaverThreshold.value) >= itemStack.getMaxDamage() && itemStack.getMaxDamage() > 1) {
++            if (Baritone.settings().itemSaver.value && !isCheap(itemStack) && (itemStack.getDamageValue() + Baritone.settings().itemSaverThreshold.value) >= itemStack.getMaxDamage() && itemStack.getMaxDamage() > 1) {
+                 continue;
+             }
+             double speed = calculateSpeedVsBlock(itemStack, blockState);
+diff --git a/src/main/java/baritone/utils/accessor/IRenderPipelines.java b/src/main/java/baritone/utils/accessor/IRenderPipelines.java
+index 6ef174f..062e288 100644
+--- a/src/main/java/baritone/utils/accessor/IRenderPipelines.java
++++ b/src/main/java/baritone/utils/accessor/IRenderPipelines.java
+@@ -17,11 +17,8 @@
+ 
+ package baritone.utils.accessor;
+ 
+-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
++import com.mojang.blaze3d.pipeline.RenderPipeline;
+ 
+ public interface IRenderPipelines {
+-    RenderPipeline.Snippet getLinesSnippet();
+     RenderPipeline.Snippet getMatricesFogSnippet();
+-
+-    RenderPipeline baritone$registerPipeline(RenderPipeline pipeline);
+ }
+diff --git a/src/schematica_api/java/fi/dy/masa/litematica/world/WorldSchematic.java b/src/schematica_api/java/fi/dy/masa/litematica/world/WorldSchematic.java
+index 9f7bb9c..00d134a 100644
+--- a/src/schematica_api/java/fi/dy/masa/litematica/world/WorldSchematic.java
++++ b/src/schematica_api/java/fi/dy/masa/litematica/world/WorldSchematic.java
+@@ -21,7 +21,7 @@ import net.minecraft.world.level.Level;
+ 
+ public abstract class WorldSchematic extends Level {
+     private WorldSchematic() {
+-        super(null, null, null, null, false, false, 0, 0);
++        super(null, null, null, null, false, 0);
+         throw new LinkageError();
+     }
+ }

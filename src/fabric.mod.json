@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "flattener",
+  "version": "1.7.1",
+  "name": "Flattener",
+  "description": "Digs an area flat using Baritone, crafting its own tools as it goes. Type /flatten in chat.",
+  "license": "All-Rights-Reserved",
+  "environment": "client",
+  "entrypoints": { "client": ["flattener.FlattenerMod"] },
+  "depends": { "minecraft": "~26.4.1", "java": ">=25", "fabric-api": "*", "baritone": "*" }
+}
